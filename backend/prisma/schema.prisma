@@ -1,0 +1,258 @@
+// L&D Feedback Manager — database schema (Step 2)
+// Provider/env wiring (DATABASE_URL, migrations) happens in Step 7.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum TrainingStatus {
+  DRAFT     // created via "Save Draft", reminders never fire
+  RUNNING   // actively polling + sending reminders
+  PAUSED    // polling/reminders temporarily suspended, resumable
+  COMPLETED // ended, either naturally or via the "Stop" action
+}
+
+enum ReminderFrequencyUnit {
+  HOURS
+  DAYS
+}
+
+enum ParticipantStatus {
+  PENDING        // no submission yet, reminders active
+  COMPLETED      // submission confirmed against the response sheet
+  DELAYED        // participant asked for more time; next reminder rescheduled
+  OPTED_OUT      // asked to stop; reminders permanently halted
+  EXCLUDED       // wasn't actually part of the training; reminders halted
+  INVALID_EMAIL  // email bounced or was malformed; reminders halted
+}
+
+enum ReplyCategory {
+  DELAYED
+  EXCLUDED
+  OPTED_OUT
+  CLAIMS_COMPLETED
+  UNCLEAR
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+/// An L&D team member who signs in with Google. Participants are NOT users —
+/// they never authenticate, they only ever exist as tracked email addresses.
+model User {
+  id           String   @id @default(cuid())
+  googleSub    String   @unique // Google's stable subject id from the ID token
+  email        String   @unique
+  name         String
+  pictureUrl   String?
+  createdAt    DateTime @default(now())
+  lastLoginAt  DateTime @default(now())
+
+  trainingsCreated Training[]
+  auditLogEntries  AuditLog[]
+
+  @@map("users")
+}
+
+model Training {
+  id     String         @id @default(cuid())
+  name   String
+  status TrainingStatus @default(DRAFT)
+
+  trainingDate DateTime
+
+  // Google Forms / Sheets linkage. We read responses via the Sheets API
+  // against the linked response spreadsheet, not the Forms API — see
+  // docs/01-architecture.md §4.6.
+  feedbackFormUrl   String
+  responseSheetUrl  String
+  responseSheetId   String  // parsed spreadsheet ID, cached for API calls
+  emailColumnHeader String  @default("Email Address") // header text to match; overridable if the form's column differs
+
+  // Reminder configuration
+  reminderStartAt        DateTime
+  reminderFrequencyValue Int
+  reminderFrequencyUnit  ReminderFrequencyUnit
+  reminderEndAt          DateTime? // stop condition A
+  maxReminderCount       Int?      // stop condition B — at least one of the two must be set (app-layer validation)
+
+  emailTemplateSubject String
+  emailTemplateBody    String @db.Text // supports merge fields: {{name}}, {{training_name}}, {{form_link}}, {{deadline}}
+
+  // Bookkeeping for the scheduler tick
+  lastSheetPollAt DateTime?
+  lastGmailPollAt DateTime?
+
+  // Drive record of the uploaded participant list
+  participantListDriveFileId String?
+  participantListFileName    String?
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // soft delete — the dashboard "Delete" action sets this rather than removing rows, to preserve reminder/audit history
+
+  participants       Participant[]
+  reminders          Reminder[]
+  emailReplies       EmailReply[]
+  analyticsSnapshots AnalyticsSnapshot[]
+  auditLogEntries    AuditLog[]
+
+  @@index([status])
+  @@index([deletedAt])
+  @@map("trainings")
+}
+
+model Participant {
+  id String @id @default(cuid())
+
+  trainingId String
+  training   Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+
+  name       String
+  email      String
+  department String?
+
+  status ParticipantStatus @default(PENDING)
+
+  submittedAt     DateTime?
+  reminderCount   Int       @default(0)
+  lastReminderAt  DateTime?
+  nextReminderAt  DateTime? // overridden by AI classification (e.g. "I'll fill it tomorrow" -> tomorrow), otherwise computed from frequency
+
+  statusReason String? // free-text note, e.g. why excluded/opted out, set manually or by AI classification
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reminders    Reminder[]
+  emailReplies EmailReply[]
+
+  @@unique([trainingId, email])
+  @@index([trainingId, status])
+  @@map("participants")
+}
+
+/// One row per reminder email actually sent — the audit trail the reminder
+/// engine and Reports screen both read from.
+model Reminder {
+  id String @id @default(cuid())
+
+  trainingId    String
+  training      Training    @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  sentAt         DateTime @default(now())
+  subject        String
+  bodySnapshot   String   @db.Text // rendered template at send time, for audit purposes
+  gmailMessageId String
+  gmailThreadId  String
+
+  @@index([participantId, sentAt])
+  @@index([trainingId, sentAt])
+  @@map("reminders")
+}
+
+/// An inbound reply to a reminder thread, captured before AI classification.
+model EmailReply {
+  id String @id @default(cuid())
+
+  trainingId    String
+  training      Training    @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  gmailMessageId String   @unique
+  gmailThreadId  String
+  fromEmail      String
+  receivedAt     DateTime
+  rawBodyText    String   @db.Text
+
+  processedAt DateTime? // null until Claude has classified it
+
+  classification AIClassification?
+
+  createdAt DateTime @default(now())
+
+  @@index([trainingId, processedAt])
+  @@map("email_replies")
+}
+
+/// Claude's classification of one EmailReply, and what action it drove.
+model AIClassification {
+  id String @id @default(cuid())
+
+  emailReplyId String     @unique
+  emailReply   EmailReply @relation(fields: [emailReplyId], references: [id], onDelete: Cascade)
+
+  category       ReplyCategory
+  confidence     Float
+  extractedDate  DateTime? // e.g. resolved "tomorrow" -> an actual date, for DELAYED
+  rawModelOutput Json      // full Claude response for audit/debugging
+
+  needsReview Boolean   @default(false) // low-confidence results land here instead of auto-applying
+  actionTaken String?   // human-readable description of what changed, e.g. "marked Delayed, next reminder set to 2026-07-04"
+  reviewedById String?
+  reviewedAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([needsReview])
+  @@map("ai_classifications")
+}
+
+/// Periodic or on-demand AI-generated analytics summary for a training,
+/// so the Analytics tab and Reports don't need to recompute/re-ask Claude
+/// every time they're viewed.
+model AnalyticsSnapshot {
+  id String @id @default(cuid())
+
+  trainingId String
+  training   Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+
+  generatedAt            DateTime @default(now())
+  completionPercentage   Float
+  avgSubmissionHours     Float?
+  remindersSent          Int
+  summaryText            String   @db.Text
+  suggestionsText        String   @db.Text
+  rawModelOutput         Json
+
+  @@index([trainingId, generatedAt])
+  @@map("analytics_snapshots")
+}
+
+/// Generic action log: dashboard actions (pause/resume/stop/delete), manual
+/// status overrides, and AI Assistant chat actions all write here.
+model AuditLog {
+  id String @id @default(cuid())
+
+  userId String? // null when the actor is the scheduler/system, not a human
+  user   User?   @relation(fields: [userId], references: [id])
+
+  trainingId    String?
+  training      Training? @relation(fields: [trainingId], references: [id], onDelete: SetNull)
+  participantId String? // not a relation (participant may be deleted via cascade) — kept as a plain reference for historical logs
+
+  action  String // e.g. "training.paused", "participant.status_changed", "ai_assistant.pause_reminders"
+  detail  Json?  // structured context, e.g. { from: "PENDING", to: "EXCLUDED", reason: "..." }
+
+  createdAt DateTime @default(now())
+
+  @@index([trainingId, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_log")
+}

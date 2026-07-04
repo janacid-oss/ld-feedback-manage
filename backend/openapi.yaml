@@ -1,0 +1,633 @@
+openapi: 3.0.3
+info:
+  title: L&D Feedback Manager API
+  version: "1.0"
+  description: >
+    Internal REST API for the L&D Feedback Manager. All routes except /internal/*
+    and the auth handshake require a valid session cookie issued after Google
+    Sign-In (see docs/01-architecture.md §4.4). Base path: /api/v1.
+
+servers:
+  - url: /api/v1
+
+# ---------------------------------------------------------------------------
+# Shared conventions (see docs/06-api-design.md for prose explanation)
+# ---------------------------------------------------------------------------
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: ldfm_session
+    internalSecret:
+      type: http
+      scheme: bearer
+      bearerFormat: "Shared secret (INTERNAL_TICK_SECRET), sent by the Render Cron Job"
+
+  parameters:
+    trainingId:
+      name: trainingId
+      in: path
+      required: true
+      schema: { type: string }
+    participantId:
+      name: participantId
+      in: path
+      required: true
+      schema: { type: string }
+    page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    pageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: "VALIDATION_ERROR" }
+            message: { type: string }
+            details: { type: object, nullable: true }
+
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        pictureUrl: { type: string, nullable: true }
+
+    TrainingStatus:
+      type: string
+      enum: [DRAFT, RUNNING, PAUSED, COMPLETED]
+
+    ParticipantStatus:
+      type: string
+      enum: [PENDING, COMPLETED, DELAYED, OPTED_OUT, EXCLUDED, INVALID_EMAIL]
+
+    ReplyCategory:
+      type: string
+      enum: [DELAYED, EXCLUDED, OPTED_OUT, CLAIMS_COMPLETED, UNCLEAR]
+
+    TrainingListItem:
+      description: Dashboard card/row — includes computed stats, not stored columns (see docs/02-database-schema.md).
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/TrainingStatus" }
+        trainingDate: { type: string, format: date }
+        participantCount: { type: integer }
+        completedCount: { type: integer }
+        pendingCount: { type: integer }
+        reminderCount: { type: integer }
+        completionPercentage: { type: number }
+
+    Training:
+      allOf:
+        - $ref: "#/components/schemas/TrainingListItem"
+        - type: object
+          properties:
+            feedbackFormUrl: { type: string }
+            responseSheetUrl: { type: string }
+            emailColumnHeader: { type: string }
+            reminderStartAt: { type: string, format: date-time }
+            reminderFrequencyValue: { type: integer }
+            reminderFrequencyUnit: { type: string, enum: [HOURS, DAYS] }
+            reminderEndAt: { type: string, format: date-time, nullable: true }
+            maxReminderCount: { type: integer, nullable: true }
+            emailTemplateSubject: { type: string }
+            emailTemplateBody: { type: string }
+            createdBy: { $ref: "#/components/schemas/User" }
+            createdAt: { type: string, format: date-time }
+
+    TrainingCreateRequest:
+      type: object
+      required: [name, trainingDate, feedbackFormUrl, responseSheetUrl, reminderStartAt,
+                 reminderFrequencyValue, reminderFrequencyUnit, emailTemplateSubject,
+                 emailTemplateBody, action]
+      properties:
+        name: { type: string }
+        trainingDate: { type: string, format: date }
+        feedbackFormUrl: { type: string }
+        responseSheetUrl: { type: string }
+        emailColumnHeader: { type: string, nullable: true, description: "override if not 'Email Address'" }
+        reminderStartAt: { type: string, format: date-time }
+        reminderFrequencyValue: { type: integer }
+        reminderFrequencyUnit: { type: string, enum: [HOURS, DAYS] }
+        reminderEndAt: { type: string, format: date-time, nullable: true }
+        maxReminderCount: { type: integer, nullable: true }
+        emailTemplateSubject: { type: string }
+        emailTemplateBody: { type: string }
+        importToken:
+          type: string
+          nullable: true
+          description: token from POST /participants/import/preview; if present, those participants are committed to the new training in the same call
+        action:
+          type: string
+          enum: [draft, start]
+          description: draft -> status=DRAFT regardless of importToken. start -> status=RUNNING immediately (requires a valid importToken with at least one participant, either just-committed or already on the training, and at least one stop condition set)
+
+    Participant:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        department: { type: string, nullable: true }
+        status: { $ref: "#/components/schemas/ParticipantStatus" }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        reminderCount: { type: integer }
+        lastReminderAt: { type: string, format: date-time, nullable: true }
+        nextReminderAt: { type: string, format: date-time, nullable: true }
+        statusReason: { type: string, nullable: true }
+
+    ParticipantImportPreviewRow:
+      type: object
+      properties:
+        rowNumber: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        department: { type: string, nullable: true }
+        valid: { type: boolean }
+        issue: { type: string, nullable: true, example: "malformed email" }
+
+    ParticipantImportPreviewResponse:
+      type: object
+      properties:
+        importToken:
+          type: string
+          description: opaque token referencing the server-side parsed+staged file; pass to the commit endpoint
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/ParticipantImportPreviewRow" }
+        validCount: { type: integer }
+        invalidCount: { type: integer }
+
+    Reminder:
+      type: object
+      properties:
+        id: { type: string }
+        participantId: { type: string }
+        participantName: { type: string }
+        sentAt: { type: string, format: date-time }
+        subject: { type: string }
+
+    EmailReplyWithClassification:
+      type: object
+      properties:
+        id: { type: string }
+        participantId: { type: string }
+        participantName: { type: string }
+        receivedAt: { type: string, format: date-time }
+        rawBodyText: { type: string }
+        classification:
+          type: object
+          nullable: true
+          properties:
+            category: { $ref: "#/components/schemas/ReplyCategory" }
+            confidence: { type: number }
+            needsReview: { type: boolean }
+            actionTaken: { type: string, nullable: true }
+
+    AnalyticsSnapshot:
+      type: object
+      properties:
+        generatedAt: { type: string, format: date-time }
+        completionPercentage: { type: number }
+        avgSubmissionHours: { type: number, nullable: true }
+        remindersSent: { type: integer }
+        summaryText: { type: string }
+        suggestionsText: { type: string }
+
+    AssistantMessageRequest:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+        trainingId: { type: string, nullable: true, description: "scopes the assistant's context to one training, if the user is viewing one" }
+        conversationId: { type: string, nullable: true }
+
+    AssistantMessageResponse:
+      type: object
+      properties:
+        conversationId: { type: string }
+        reply: { type: string, description: "assistant's natural-language response, may embed a rendered inline table" }
+        pendingAction:
+          type: object
+          nullable: true
+          description: present only for write actions, which never execute without a follow-up confirm call
+          properties:
+            actionToken: { type: string }
+            summary: { type: string, example: "Pause reminders for John Smith in Leadership Sprint" }
+            expiresAt: { type: string, format: date-time }
+
+    AssistantConfirmRequest:
+      type: object
+      required: [actionToken]
+      properties:
+        actionToken: { type: string }
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+paths:
+  /auth/google:
+    post:
+      summary: Exchange a Google ID token for a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string }
+      responses:
+        "200":
+          description: session cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403":
+          description: token valid but domain (hd claim) not allowed
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  /auth/logout:
+    post:
+      summary: Clear the session
+      responses:
+        "204": { description: logged out }
+
+  /auth/me:
+    get:
+      summary: Current signed-in user
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/User" } }
+        "401": { description: not signed in }
+
+  /trainings:
+    get:
+      summary: List trainings (Dashboard)
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/TrainingStatus" }
+        - name: search
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/TrainingListItem" }
+                  total: { type: integer }
+    post:
+      summary: Create a training (Save Draft or Start Training)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrainingCreateRequest" }
+      responses:
+        "201":
+          description: created
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Training" } }
+        "400":
+          description: validation error (e.g. no stop condition set, or action=start with no participants imported)
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  /trainings/{trainingId}:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    get:
+      summary: Training detail
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Training" } }
+    patch:
+      summary: Update editable fields (template, frequency, stop conditions — not identity fields once RUNNING)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, description: "partial Training fields" }
+      responses:
+        "200":
+          description: updated
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Training" } }
+    delete:
+      summary: Soft-delete (hides from Dashboard, preserves history)
+      responses:
+        "204": { description: deleted }
+
+  /trainings/{trainingId}/pause:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: RUNNING -> PAUSED (halts polling + reminders)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Training" } } } }
+
+  /trainings/{trainingId}/resume:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: PAUSED -> RUNNING
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Training" } } } }
+
+  /trainings/{trainingId}/stop:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: RUNNING/PAUSED -> COMPLETED (manual early stop, see docs/02-database-schema.md on why there's no separate STOPPED status)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Training" } } } }
+
+  /participants/import/preview:
+    post:
+      summary: >
+        Upload CSV/Excel, get back a parsed preview. Training-agnostic and
+        stateless: nothing is committed, and no trainingId is needed yet —
+        this runs during the Create Training wizard before the training
+        itself exists. The returned importToken carries the validated rows
+        (short-lived signed token, not server-side state) for a later commit.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/ParticipantImportPreviewResponse" } }
+
+  /trainings/{trainingId}/participants/import:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: Commit a previously previewed import against an existing training (also used internally by POST /trainings when importToken is supplied at creation)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [importToken]
+              properties: { importToken: { type: string } }
+      responses:
+        "201":
+          description: participants created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { imported: { type: integer } }
+
+  /trainings/{trainingId}/start:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: DRAFT -> RUNNING. For a draft saved earlier and started later from the Dashboard (see docs/03-user-flow.md §3).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Training" } } } }
+        "400":
+          description: no participants imported yet, or no stop condition set
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  /trainings/{trainingId}/participants:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    get:
+      summary: List participants (Participant Management tab)
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ParticipantStatus" }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: department
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Participant" } }
+                  total: { type: integer }
+
+  /trainings/{trainingId}/participants/{participantId}:
+    parameters:
+      - { $ref: "#/components/parameters/trainingId" }
+      - { $ref: "#/components/parameters/participantId" }
+    patch:
+      summary: Manual status override (admin corrects an AI call, excludes someone, etc.) — writes an AuditLog entry
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: "#/components/schemas/ParticipantStatus" }
+                statusReason: { type: string, nullable: true }
+                nextReminderAt: { type: string, format: date-time, nullable: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Participant" } } } }
+
+  /trainings/{trainingId}/participants/{participantId}/send-reminder-now:
+    post:
+      parameters:
+        - { $ref: "#/components/parameters/trainingId" }
+        - { $ref: "#/components/parameters/participantId" }
+      summary: Manually trigger one reminder outside the normal schedule (not in the original spec; low-cost admin convenience — flag if you'd rather cut this)
+      responses:
+        "200": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/Reminder" } } } }
+
+  /trainings/{trainingId}/reminders:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    get:
+      summary: Reminder history log (Reminders tab)
+      parameters:
+        - name: participantId
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Reminder" } }
+                  total: { type: integer }
+
+  /trainings/{trainingId}/replies:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    get:
+      summary: Email replies + AI classification (drives the "Needs Review" panel when needsReview=true)
+      parameters:
+        - name: needsReview
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EmailReplyWithClassification" }
+
+  /trainings/{trainingId}/replies/{replyId}/resolve:
+    post:
+      parameters:
+        - { $ref: "#/components/parameters/trainingId" }
+        - name: replyId
+          in: path
+          required: true
+          schema: { type: string }
+      summary: Human resolves a needs-review item — sets the participant's status directly
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: "#/components/schemas/ParticipantStatus" }
+      responses:
+        "200": { description: resolved }
+
+  /trainings/{trainingId}/analytics:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    get:
+      summary: Latest AI analytics snapshot (AI Analytics tab)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AnalyticsSnapshot" } }
+
+  /trainings/{trainingId}/analytics/refresh:
+    post:
+      parameters: [{ $ref: "#/components/parameters/trainingId" }]
+      summary: Force-regenerate the analytics snapshot via Claude
+      responses:
+        "202": { description: regeneration started }
+
+  /trainings/{trainingId}/reports:
+    parameters: [{ $ref: "#/components/parameters/trainingId" }]
+    post:
+      summary: Generate a report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [types, format]
+              properties:
+                types:
+                  type: array
+                  items:
+                    type: string
+                    enum: [PARTICIPANT_STATUS, PENDING, COMPLETED, REMINDER_HISTORY, AI_INSIGHTS]
+                format: { type: string, enum: [csv, pdf] }
+                saveToDrive: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  downloadUrl: { type: string }
+                  driveUrl: { type: string, nullable: true }
+
+  /assistant/messages:
+    post:
+      summary: Send a message to the AI Assistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantMessageRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/AssistantMessageResponse" } }
+
+  /assistant/confirm:
+    post:
+      summary: Execute a previously proposed write action (see docs/03-user-flow.md §8)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantConfirmRequest" }
+      responses:
+        "200":
+          description: executed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { result: { type: string } }
+        "410":
+          description: action token expired — ask the user to re-issue the request
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  /internal/tick:
+    post:
+      summary: Cron-only endpoint — runs the reminder engine + reply-check pass for every RUNNING training
+      security:
+        - internalSecret: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trainingsProcessed: { type: integer }
+                  remindersSent: { type: integer }
+                  repliesClassified: { type: integer }
+        "401":
+          description: missing/invalid shared secret — not the cron job

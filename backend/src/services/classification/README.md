@@ -1,0 +1,1 @@
+Reply classification logic from docs/01-architecture.md §6: calls the Claude integration, applies the confidence gate, writes AIClassification + resulting Participant status changes. Built in Step 7/10.

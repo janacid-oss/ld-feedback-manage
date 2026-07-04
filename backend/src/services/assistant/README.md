@@ -1,0 +1,1 @@
+AI Assistant chat: Claude tool-calling wired to the SAME functions the REST routes call (see docs/03-user-flow.md §8) — read actions execute immediately, write actions return a confirmation payload first. Built in Step 10.

@@ -1,0 +1,1 @@
+HTTP route handlers only (Express routers). Parse/validate request, call a `services/` function, shape the response. No business logic here — see Step 6 (API design) for the route list. Built in Step 7.

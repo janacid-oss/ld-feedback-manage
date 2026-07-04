@@ -1,0 +1,1 @@
+Anthropic SDK client wrapper: the three call sites from docs/01-architecture.md §4.9 (reply classification, analytics summaries, assistant tool-calling) share one client/config here. Built in Step 10.

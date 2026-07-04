@@ -1,0 +1,346 @@
+<title>L&D Feedback Manager — Wireframes (Step 4)</title>
+<style>
+  :root{
+    --ink:#333; --line:#999; --panel:#f4f4f4; --panel-2:#ececec;
+    --accent:#4a5568; --ok:#2f855a; --warn:#b7791f; --bad:#c53030; --muted:#718096;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:var(--ink);background:#fff}
+  .app{display:flex;min-height:100vh}
+  .side{width:200px;background:var(--panel);border-right:1px dashed var(--line);padding:16px;flex-shrink:0}
+  .side h1{font-size:14px;letter-spacing:.03em;color:var(--muted);text-transform:uppercase;margin:0 0 16px}
+  .side button{display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;background:#fff;border:1px dashed var(--line);border-radius:6px;cursor:pointer;font-size:13px}
+  .side button.active{background:var(--accent);color:#fff;border-style:solid}
+  .main{flex:1;padding:24px;max-width:1100px}
+  .note{font-style:italic;color:var(--muted);font-size:12px;margin:2px 0 14px}
+  .screen{display:none}
+  .screen.active{display:block}
+  h2{margin:0 0 4px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .between{justify-content:space-between}
+  .btn{padding:8px 14px;border-radius:6px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer;font-size:13px}
+  .btn.primary{background:var(--accent);color:#fff}
+  .btn.small{padding:4px 10px;font-size:12px}
+  .box{border:1px dashed var(--line);border-radius:8px;padding:14px;background:var(--panel)}
+  .placeholder{border:1px dashed var(--line);border-radius:6px;background:var(--panel-2);color:var(--muted);
+    display:flex;align-items:center;justify-content:center;font-size:12px;min-height:90px}
+  .grid{display:grid;gap:14px}
+  .cards{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-top:14px}
+  .card{border:1px solid var(--line);border-radius:8px;padding:14px;background:#fff}
+  .card h3{margin:0 0 6px;font-size:15px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+  .pill.running{background:#e6fffa;color:var(--ok)}
+  .pill.paused{background:#fffbea;color:var(--warn)}
+  .pill.completed{background:#edf2f7;color:var(--muted)}
+  .pill.pending{background:#fffbea;color:var(--warn)}
+  .pill.delayed{background:#feebc8;color:var(--warn)}
+  .pill.optedout{background:#fed7d7;color:var(--bad)}
+  .pill.excluded{background:#e2e8f0;color:var(--muted)}
+  .pill.invalid{background:#fed7d7;color:var(--bad)}
+  .bar{height:8px;border-radius:5px;background:var(--panel-2);overflow:hidden;margin:8px 0}
+  .bar > i{display:block;height:100%;background:var(--ok)}
+  .stats{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:6px 0}
+  .card .actions{display:flex;gap:6px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+  th,td{border-bottom:1px solid #e2e8f0;padding:8px 10px;text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
+  .steps{display:flex;gap:8px;margin:14px 0}
+  .step{flex:1;text-align:center;padding:8px;border:1px dashed var(--line);border-radius:6px;font-size:12px;color:var(--muted);cursor:pointer}
+  .step.active{border-style:solid;border-color:var(--accent);color:var(--accent);font-weight:600}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .field input,.field select,.field textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;font-size:13px}
+  .field textarea{min-height:70px}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .chip{display:inline-block;padding:3px 8px;border:1px dashed var(--line);border-radius:999px;font-size:11px;margin:2px;background:#fff}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0}
+  .tab{padding:8px 14px;font-size:13px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+  .tab.active{color:var(--accent);border-color:var(--accent);font-weight:600}
+  .subscreen{display:none}
+  .subscreen.active{display:block}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+  .kpi{border:1px solid var(--line);border-radius:8px;padding:12px;text-align:center}
+  .kpi b{display:block;font-size:20px}
+  .kpi span{font-size:11px;color:var(--muted)}
+  .chat{border:1px solid var(--line);border-radius:8px;height:420px;display:flex;flex-direction:column}
+  .chat-log{flex:1;padding:14px;overflow-y:auto;background:#fafafa}
+  .msg{max-width:70%;padding:9px 12px;border-radius:10px;margin-bottom:10px;font-size:13px}
+  .msg.user{margin-left:auto;background:var(--accent);color:#fff}
+  .msg.bot{background:#fff;border:1px solid var(--line)}
+  .msg.card{background:#fff;border:1px dashed var(--warn)}
+  .chat-input{display:flex;gap:8px;padding:10px;border-top:1px dashed var(--line)}
+  .chat-input input{flex:1;padding:8px;border:1px solid var(--line);border-radius:6px}
+  .quick{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+</style>
+
+<div class="app">
+  <div class="side">
+    <h1>LD Feedback Mgr</h1>
+    <button class="active" data-screen="dashboard">Dashboard</button>
+    <button data-screen="create">Create Training</button>
+    <button data-screen="detail">Training Detail</button>
+    <button data-screen="reports">Reports</button>
+    <button data-screen="assistant">AI Assistant</button>
+  </div>
+
+  <div class="main">
+
+    <!-- DASHBOARD -->
+    <div class="screen active" id="dashboard">
+      <div class="row between">
+        <h2>Dashboard</h2>
+        <button class="btn primary" onclick="showScreen('create')">+ Create Training</button>
+      </div>
+      <p class="note">Cards shown here; a sortable table view is a toggle in the same header (not drawn separately).</p>
+      <div class="row">
+        <input placeholder="Search trainings…" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:6px">
+        <span class="chip">All</span><span class="chip">Running</span><span class="chip">Paused</span><span class="chip">Completed</span>
+      </div>
+
+      <div class="grid cards">
+        <div class="card">
+          <div class="row between"><h3>React Basics — Batch 4</h3><span class="pill running">Running</span></div>
+          <div class="bar"><i style="width:62%"></i></div>
+          <div class="stats"><span>42 participants</span><span>26 completed</span><span>16 pending</span><span>38 reminders</span></div>
+          <div class="actions">
+            <button class="btn small">Pause</button>
+            <button class="btn small">Stop</button>
+            <button class="btn small">Delete</button>
+            <button class="btn small primary" onclick="showScreen('detail')">View</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row between"><h3>Leadership Sprint</h3><span class="pill paused">Paused</span></div>
+          <div class="bar"><i style="width:30%;background:var(--warn)"></i></div>
+          <div class="stats"><span>18 participants</span><span>5 completed</span><span>13 pending</span><span>9 reminders</span></div>
+          <div class="actions">
+            <button class="btn small">Resume</button>
+            <button class="btn small">Stop</button>
+            <button class="btn small">Delete</button>
+            <button class="btn small primary" onclick="showScreen('detail')">View</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row between"><h3>Excel for Analysts</h3><span class="pill completed">Completed</span></div>
+          <div class="bar"><i style="width:100%;background:var(--muted)"></i></div>
+          <div class="stats"><span>60 participants</span><span>57 completed</span><span>3 pending</span><span>71 reminders</span></div>
+          <div class="actions">
+            <button class="btn small">Delete</button>
+            <button class="btn small primary" onclick="showScreen('detail')">View</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CREATE TRAINING -->
+    <div class="screen" id="create">
+      <h2>Create Training</h2>
+      <div class="steps">
+        <div class="step active" data-step="s1">1. Basics</div>
+        <div class="step" data-step="s2">2. Participants</div>
+        <div class="step" data-step="s3">3. Reminders</div>
+        <div class="step" data-step="s4">4. Template</div>
+      </div>
+
+      <div class="subscreen active" id="s1">
+        <div class="field"><label>Training Name</label><input placeholder="e.g. React Basics — Batch 5"></div>
+        <div class="two-col">
+          <div class="field"><label>Training Date</label><input type="date"></div>
+          <div class="field"><label>Feedback Form URL</label><input placeholder="https://forms.google.com/…"></div>
+        </div>
+        <div class="field"><label>Google Form Response Sheet URL</label><input placeholder="https://docs.google.com/spreadsheets/…"></div>
+      </div>
+
+      <div class="subscreen" id="s2">
+        <div class="placeholder">Drag & drop CSV/Excel here, or browse…</div>
+        <p class="note">After upload: preview table with detected columns (Name / Email / Department) + a warning banner if any rows have malformed emails (marked Invalid Email, not dropped).</p>
+        <table>
+          <tr><th>Name</th><th>Email</th><th>Department</th><th>Row status</th></tr>
+          <tr><td>Aditi Rao</td><td>aditi.rao@co.com</td><td>Sales</td><td>OK</td></tr>
+          <tr><td>Ben Chu</td><td>ben.chu@co.com</td><td>Ops</td><td>OK</td></tr>
+          <tr><td>—</td><td>notanemail</td><td>—</td><td style="color:var(--bad)">Invalid email</td></tr>
+        </table>
+      </div>
+
+      <div class="subscreen" id="s3">
+        <div class="two-col">
+          <div class="field"><label>Reminder Start Date & Time</label><input type="datetime-local"></div>
+          <div class="field"><label>Frequency</label>
+            <div class="row"><input type="number" value="2" style="width:70px"> <select><option>Days</option><option>Hours</option></select></div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Stop Condition (at least one required)</label>
+          <div class="row"><input type="date"> <span class="note" style="margin:0">— OR —</span> <input type="number" placeholder="Max reminder count" style="width:160px"></div>
+        </div>
+      </div>
+
+      <div class="subscreen" id="s4">
+        <div class="field"><label>Email Subject</label><input value="Reminder: Please share your feedback for {{training_name}}"></div>
+        <div class="field"><label>Email Body</label><textarea>Hi {{name}}, just a friendly reminder to submit your feedback for {{training_name}} by {{deadline}}: {{form_link}}</textarea></div>
+        <div>Merge fields: <span class="chip">{{name}}</span><span class="chip">{{training_name}}</span><span class="chip">{{form_link}}</span><span class="chip">{{deadline}}</span></div>
+        <div class="box" style="margin-top:12px"><b>Preview</b><div class="placeholder" style="margin-top:8px">Rendered email preview with sample participant data</div></div>
+      </div>
+
+      <div class="row between" style="margin-top:20px">
+        <button class="btn" onclick="showScreen('dashboard')">Cancel</button>
+        <div class="row">
+          <button class="btn">Save Draft</button>
+          <button class="btn primary">Start Training</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TRAINING DETAIL -->
+    <div class="screen" id="detail">
+      <div class="row between">
+        <div>
+          <h2>React Basics — Batch 4 <span class="pill running">Running</span></h2>
+          <p class="note">42 participants · 62% complete</p>
+        </div>
+        <div class="row">
+          <button class="btn small">Pause</button>
+          <button class="btn small">Stop</button>
+          <button class="btn small">Delete</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <div class="tab active" data-tab="t1">Participants</div>
+        <div class="tab" data-tab="t2">Reminders</div>
+        <div class="tab" data-tab="t3">AI Analytics</div>
+      </div>
+
+      <div class="subscreen active" id="t1">
+        <div class="row">
+          <input placeholder="Search name or email…" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:6px">
+          <span class="chip">Pending</span><span class="chip">Completed</span><span class="chip">Delayed</span><span class="chip">Opted Out</span><span class="chip">Excluded</span><span class="chip">Invalid</span>
+        </div>
+        <table style="margin-top:10px">
+          <tr><th>Name</th><th>Email</th><th>Dept</th><th>Status</th><th>Submitted</th><th>Reminders</th><th>Last Reminder</th><th></th></tr>
+          <tr><td>Aditi Rao</td><td>aditi.rao@co.com</td><td>Sales</td><td><span class="pill completed">Completed</span></td><td>Jul 2, 10:14</td><td>1</td><td>Jul 1</td><td><button class="btn small">Edit</button></td></tr>
+          <tr><td>Ben Chu</td><td>ben.chu@co.com</td><td>Ops</td><td><span class="pill pending">Pending</span></td><td>—</td><td>3</td><td>Jul 3</td><td><button class="btn small">Edit</button></td></tr>
+          <tr><td>Cara Lin</td><td>cara.lin@co.com</td><td>HR</td><td><span class="pill delayed">Delayed</span></td><td>—</td><td>2</td><td>Jul 2</td><td><button class="btn small">Edit</button></td></tr>
+          <tr><td>Dev Patel</td><td>dev.p@co.com</td><td>Eng</td><td><span class="pill optedout">Opted Out</span></td><td>—</td><td>1</td><td>Jun 30</td><td><button class="btn small">Edit</button></td></tr>
+        </table>
+      </div>
+
+      <div class="subscreen" id="t2">
+        <div class="placeholder" style="margin-bottom:12px">Chart: reminders sent per day</div>
+        <table>
+          <tr><th>Sent</th><th>Participant</th><th>Subject</th></tr>
+          <tr><td>Jul 3, 09:00</td><td>Ben Chu</td><td>Reminder: Please share your feedback…</td></tr>
+          <tr><td>Jul 2, 09:00</td><td>Cara Lin</td><td>Reminder: Please share your feedback…</td></tr>
+        </table>
+      </div>
+
+      <div class="subscreen" id="t3">
+        <div class="kpis">
+          <div class="kpi"><b>62%</b><span>Completion</span></div>
+          <div class="kpi"><b>1.8d</b><span>Avg submission time</span></div>
+          <div class="kpi"><b>38</b><span>Reminders sent</span></div>
+          <div class="kpi"><b>2</b><span>Needs review</span></div>
+        </div>
+        <div class="two-col">
+          <div class="placeholder">Chart: completion trend over time</div>
+          <div class="placeholder">Chart: reminder effectiveness (submissions per reminder #)</div>
+        </div>
+        <div class="box" style="margin-top:14px">
+          <b>AI Summary</b>
+          <p style="font-size:13px">Completion is tracking ahead of the last three trainings. Most replies cite scheduling conflicts; two participants flagged the form link as broken (worth spot-checking).</p>
+          <b>Suggested improvements</b>
+          <ul style="font-size:13px"><li>Send the first reminder 1 day earlier — most submissions land within 24h of a reminder.</li></ul>
+        </div>
+        <div class="box" style="margin-top:14px">
+          <b>Needs Review (2)</b>
+          <p class="note">Low-confidence AI classifications waiting for a human call.</p>
+          <table><tr><th>Participant</th><th>Reply snippet</th><th>Guess</th><th></th></tr>
+          <tr><td>Ben Chu</td><td>"already done I think?"</td><td>Claims Completed (low confidence)</td><td><button class="btn small">Resolve</button></td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- REPORTS -->
+    <div class="screen" id="reports">
+      <h2>Reports</h2>
+      <div class="two-col">
+        <div class="box">
+          <div class="field"><label>Training</label><select><option>React Basics — Batch 4</option><option>Leadership Sprint</option></select></div>
+          <div class="field"><label>Report type</label>
+            <div><label><input type="checkbox" checked> Participant Status</label></div>
+            <div><label><input type="checkbox"> Pending Participants</label></div>
+            <div><label><input type="checkbox"> Completed Participants</label></div>
+            <div><label><input type="checkbox"> Reminder History</label></div>
+            <div><label><input type="checkbox" checked> AI Insights</label></div>
+          </div>
+          <button class="btn primary">Generate</button>
+        </div>
+        <div class="box">
+          <b>Preview</b>
+          <div class="placeholder" style="margin-top:8px">Report preview table / summary</div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn small">Download CSV</button>
+            <button class="btn small">Download PDF</button>
+            <button class="btn small">Save to Drive</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI ASSISTANT -->
+    <div class="screen" id="assistant">
+      <h2>AI Assistant</h2>
+      <div class="quick">
+        <span class="chip">Show pending participants</span>
+        <span class="chip">Who has ignored all reminders?</span>
+        <span class="chip">Pause reminders for John</span>
+        <span class="chip">Compare completion rates</span>
+      </div>
+      <div class="chat">
+        <div class="chat-log">
+          <div class="msg user">Who has ignored all reminders in React Basics?</div>
+          <div class="msg bot">3 participants have received the max reminders with no reply: Ben Chu, Dev Patel, Faiza Khan. Want me to flag them or send a final notice?</div>
+          <div class="msg user">Pause reminders for John Smith</div>
+          <div class="msg card"><b>Confirm action</b><br>Pause reminders for <b>John Smith</b> in <i>Leadership Sprint</i>. He won't receive further reminders until resumed.
+            <div class="row" style="margin-top:8px"><button class="btn small primary">Confirm</button><button class="btn small">Cancel</button></div>
+          </div>
+        </div>
+        <div class="chat-input">
+          <input placeholder="Ask something, e.g. 'Extend reminders by two days for Leadership Sprint'">
+          <button class="btn primary">Send</button>
+        </div>
+      </div>
+      <p class="note">Read requests (show/summarize/compare) execute immediately. Write requests (pause/extend/exclude) always show a confirm card first — same rule as AI reply classification never auto-applying low-confidence guesses.</p>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  function showScreen(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+    document.querySelectorAll('.side button').forEach(b=>b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    document.querySelector('.side button[data-screen="'+id+'"]').classList.add('active');
+  }
+  document.querySelectorAll('.side button').forEach(b=>{
+    b.addEventListener('click',()=>showScreen(b.dataset.screen));
+  });
+  document.querySelectorAll('.step').forEach(s=>{
+    s.addEventListener('click',()=>{
+      document.querySelectorAll('.step').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('#create .subscreen').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active');
+      document.getElementById(s.dataset.step).classList.add('active');
+    });
+  });
+  document.querySelectorAll('.tab').forEach(t=>{
+    t.addEventListener('click',()=>{
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('#detail .subscreen').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById(t.dataset.tab).classList.add('active');
+    });
+  });
+</script>
